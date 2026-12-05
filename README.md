@@ -52,6 +52,11 @@ returned object is handed to the view, and its `summary` string is what the mode
   following an "Open in PortableMind" link. PortableMind holds a read-only tool to it: a write to workspace data
   fails.
 - `desk_demo_what_i_said` has `"visibility": ["app"]`: only the card's button can call it. The model never sees it.
+  It only reads, so it declares `"read_only": true` too.
+- A tool that changes data leaves `read_only` out. A card can call such a tool only when its `visibility` lists
+  `"app"`, and inside PortableMind the person is asked before each call (your view gets the error
+  `The person said no.` when they decline). Left without a `visibility`, a tool that changes data is the model's
+  alone. A `read_only` tool cannot call a model (`llmComplete`).
 
 **The view** (`views/card.html`). One self-contained HTML file with no network access: no fetch, no outside
 scripts, images or fonts. It talks to its host with the MCP Apps messages (JSON-RPC over `postMessage`):

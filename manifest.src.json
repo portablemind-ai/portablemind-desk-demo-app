@@ -33,6 +33,6 @@
                         "properties": { "topic": { "type": "string" } },
                         "required": ["topic"] },
       "code": { "files": ["tools/_desk.js", "tools/what_i_said.js"] },
-      "visibility": ["app"] }
+      "visibility": ["app"], "read_only": true }
   ]
 }

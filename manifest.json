@@ -96,7 +96,8 @@
       "code": "// Invented demo data, shared by both tools (the manifest lists this file first in each tool's code).\nvar DESK = {\n  'board pre-read': {\n    title: 'Board pre-read',\n    needs_you: 'approve the agenda by Thu, Dec 10',\n    news: '2 new emails since Monday',\n    notes: [\n      { date: 'Nov 28', text: 'Keep it to three items.' },\n      { date: 'Dec 2', text: 'Move finance to the front.' }\n    ]\n  },\n  'annual report': {\n    title: 'Annual report',\n    needs_you: 'choose the cover quote by Mon, Dec 14',\n    news: 'Design sent a second draft yesterday',\n    notes: [{ date: 'Nov 30', text: 'Shorter letter from the chair this year.' }]\n  },\n  'budget review': {\n    title: 'Budget review',\n    needs_you: null,\n    news: 'Nothing new this week',\n    notes: []\n  }\n};\n\nfunction findWork(topic) {\n  var key = String(topic || '').toLowerCase().trim();\n  var match = Object.keys(DESK).filter(function (k) { return k === key || k.indexOf(key) >= 0 || key.indexOf(k) >= 0; })[0];\n  return match ? { key: match, work: DESK[match] } : null;\n}\n\nvar found = findWork(params.topic);\nif (!found) {\n  return { found: false, topic: String(params.topic || ''), notes: [], summary: 'No saved notes for \"' + params.topic + '\".' };\n}\nreturn {\n  found: true,\n  topic: found.key,\n  title: found.work.title,\n  notes: found.work.notes,\n  summary: found.work.notes.length + ' saved note(s) on ' + found.work.title + '.'\n};\n",
       "visibility": [
         "app"
-      ]
+      ],
+      "read_only": true
     }
   ]
 }
