@@ -1,0 +1,102 @@
+{
+  "format": "app_manifest/1.2",
+  "app": {
+    "iid": "desk_demo",
+    "name": "Desk demo",
+    "version": "0.1.0",
+    "icon": {
+      "set": "mui",
+      "name": "Assignment"
+    }
+  },
+  "views": [
+    {
+      "id": "desk_demo.card",
+      "title": "Desk card",
+      "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Desk card</title>\n<style>\n  :root { color-scheme: light dark; --ink: #1c2733; --soft: #5b6877; --line: #d5dbe3; --card: #ffffff; --warn: #b4460f; }\n  :root[data-theme=\"dark\"] { --ink: #e8edf3; --soft: #a4b0be; --line: #3a4552; --card: #1e2630; --warn: #ffab7a; }\n  body { margin: 0; padding: 12px; font: 14px/1.45 system-ui, -apple-system, \"Segoe UI\", sans-serif; color: var(--ink); background: transparent; }\n  .card { border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 14px 16px; }\n  h1 { font-size: 16px; margin: 0 0 6px; }\n  p { margin: 0 0 4px; }\n  .needs b { color: var(--warn); font-weight: 600; }\n  .soft { color: var(--soft); }\n  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }\n  button { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; cursor: pointer; }\n  button:hover { border-color: var(--soft); }\n  button:disabled { opacity: .5; cursor: default; }\n  ul { margin: 6px 0 0; padding-left: 18px; }\n  .foot { margin-top: 10px; font-size: 12px; }\n</style>\n</head>\n<body>\n<div class=\"card\" id=\"card\"><p class=\"soft\">Waiting for the desk…</p></div>\n<script>\n(function () {\n  'use strict';\n  // MCP Apps (SEP-1865) by hand: JSON-RPC 2.0 over postMessage with the chat tool. No SDK, nothing loaded from\n  // outside, no token in here: a button asks the chat tool to call one of THIS app's tools as the person.\n  var nextId = 1, pending = {}, last = null, desk = null, openUrl = null, card = document.getElementById('card');\n\n  function post(message) { window.parent.postMessage(message, '*'); }\n  function request(method, params) {\n    var id = nextId++;\n    post({ jsonrpc: '2.0', id: id, method: method, params: params || {} });\n    return new Promise(function (resolve, reject) { pending[id] = { resolve: resolve, reject: reject }; });\n  }\n  function notify(method, params) { post({ jsonrpc: '2.0', method: method, params: params || {} }); }\n\n  function el(tag, text, className) {\n    var node = document.createElement(tag);\n    if (text != null) node.textContent = text; // textContent only: data is never parsed as HTML\n    if (className) node.className = className;\n    return node;\n  }\n  function button(label, onClick) {\n    var node = el('button', label);\n    node.addEventListener('click', onClick);\n    return node;\n  }\n  function clear() { while (card.firstChild) card.removeChild(card.firstChild); }\n  function foot(text) { card.appendChild(el('p', text, 'soft foot')); }\n\n  // The whole desk (desk_demo_desk): one row per piece of work; a row's button asks for that work's brief.\n  function showDesk(data) {\n    desk = data;\n    clear();\n    card.appendChild(el('h1', 'Your desk'));\n    data.items.forEach(function (item) {\n      var row = el('div', null, 'row');\n      row.appendChild(button(item.title, function () {\n        clear();\n        card.appendChild(el('p', 'Opening…', 'soft'));\n        request('tools/call', { name: 'desk_demo_where_are_we', arguments: { topic: item.topic } }).then(function (result) {\n          showWork(result && result.structuredContent);\n        }, function () { showDesk(desk); });\n      }));\n      row.appendChild(el('span', item.needs_you ? 'Needs you: ' + item.needs_you : 'Nothing needed from you', 'soft'));\n      card.appendChild(row);\n    });\n    foot('Invented demo data, served by PortableMind.');\n  }\n\n  function show(data) { if (data && data.items) showDesk(data); else showWork(data); }\n\n  function showWork(data) {\n    last = data;\n    clear();\n    if (!data || data.found === false) {\n      card.appendChild(el('p', (data && data.summary) || 'Nothing to show.', 'soft'));\n      return;\n    }\n    card.appendChild(el('h1', data.title));\n    var needs = el('p', null, 'needs');\n    if (data.needs_you) { needs.appendChild(el('b', 'Needs you: ')); needs.appendChild(document.createTextNode(data.needs_you)); }\n    else { needs.textContent = 'Nothing needed from you.'; needs.className = 'soft'; }\n    card.appendChild(needs);\n    card.appendChild(el('p', data.news, 'soft'));\n    var row = el('div', null, 'row');\n    row.appendChild(button('What did I say?', function () { showNotes(data.topic); }));\n    row.appendChild(button('Draft my note back', function () {\n      request('ui/message', { role: 'user', content: { type: 'text', text: 'Draft my note back on the ' + data.title + '.' } });\n    }));\n    if (desk) row.appendChild(button('Back to the desk', function () { showDesk(desk); }));\n    if (openUrl) row.appendChild(button('Open in PortableMind', openInPortableMind));\n    card.appendChild(row);\n    foot('Invented demo data, served by PortableMind.');\n  }\n\n  // The chat tool opens the link, or says why not. Refused (or no answer in 3 s): show the address to copy.\n  function openInPortableMind() {\n    var settled = false;\n    function fallback(why) {\n      if (settled) return;\n      settled = true;\n      card.appendChild(el('p', 'This chat tool did not open the link (' + why + '). Copy it into your browser:', 'soft foot'));\n      var box = document.createElement('textarea');\n      box.readOnly = true; box.rows = 3; box.value = openUrl;\n      box.style.cssText = 'width:100%;box-sizing:border-box;font:12px monospace;';\n      box.addEventListener('focus', function () { box.select(); });\n      card.appendChild(box);\n    }\n    request('ui/open-link', { url: openUrl }).then(function (result) {\n      if (result && result.isError) fallback('it refused: ' + JSON.stringify(result).slice(0, 200)); else settled = true;\n    }, function (error) { fallback('it refused: ' + JSON.stringify(error || null).slice(0, 200)); });\n    setTimeout(function () { fallback('no answer'); }, 3000);\n  }\n\n  function showNotes(topic) {\n    var started = Date.now();\n    clear();\n    card.appendChild(el('p', 'Reading your notes…', 'soft'));\n    request('tools/call', { name: 'desk_demo_what_i_said', arguments: { topic: topic } }).then(function (result) {\n      var data = (result && result.structuredContent) || {};\n      clear();\n      card.appendChild(el('h1', 'What you said'));\n      if (!data.notes || !data.notes.length) card.appendChild(el('p', 'No saved notes yet.', 'soft'));\n      else {\n        var list = el('ul');\n        data.notes.forEach(function (note) { list.appendChild(el('li', note.date + ': \"' + note.text + '\"')); });\n        card.appendChild(list);\n      }\n      var row = el('div', null, 'row');\n      row.appendChild(button('Back to the brief', function () { showWork(last); }));\n      card.appendChild(row);\n      foot('Read from PortableMind in ' + (Date.now() - started) + ' ms, with no model step.');\n    }, function (error) {\n      clear();\n      card.appendChild(el('p', 'Could not read your notes: ' + ((error && error.message) || 'refused'), 'soft'));\n      var row = el('div', null, 'row');\n      row.appendChild(button('Back to the brief', function () { showWork(last); }));\n      card.appendChild(row);\n    });\n  }\n\n  function applyContext(context) {\n    if (context && context.theme) document.documentElement.setAttribute('data-theme', context.theme);\n  }\n\n  window.addEventListener('message', function (event) {\n    if (event.source !== window.parent) return;\n    var message = event.data;\n    if (!message || message.jsonrpc !== '2.0') return;\n    if (message.id != null && !message.method) {\n      var waiting = pending[message.id];\n      if (!waiting) return;\n      delete pending[message.id];\n      if (message.error) waiting.reject(message.error); else waiting.resolve(message.result);\n    } else if (message.method === 'ui/notifications/tool-result') {\n      // The link is PortableMind's (the reserved `portablemind` key of the data), never built in here; absent when\n      // PM itself is the host.\n      var data = message.params && message.params.structuredContent;\n      openUrl = (data && data.portablemind && data.portablemind.open_url) || null;\n      show(data);\n    } else if (message.method === 'ui/notifications/host-context-changed') {\n      applyContext(message.params);\n    } else if (message.method === 'ui/resource-teardown' || message.method === 'ping') {\n      if (message.id != null) post({ jsonrpc: '2.0', id: message.id, result: {} });\n    }\n  });\n\n  if (window.ResizeObserver) {\n    new ResizeObserver(function () {\n      notify('ui/notifications/size-changed', { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight });\n    }).observe(document.documentElement);\n  }\n\n  request('ui/initialize', {\n    protocolVersion: '2026-01-26',\n    appInfo: { name: 'desk_demo.card', version: '0.1.0' },\n    appCapabilities: {}\n  }).then(function (result) {\n    applyContext(result && result.hostContext);\n    notify('ui/notifications/initialized', {});\n  });\n})();\n</script>\n</body>\n</html>\n"
+    }
+  ],
+  "commands": [
+    {
+      "id": "desk_demo.open",
+      "label": "Open the desk",
+      "action": {
+        "type": "view",
+        "tool": "desk_demo_desk"
+      }
+    }
+  ],
+  "nav": [
+    {
+      "id": "desk_demo.switcher",
+      "target": "pm.app_switcher.apps",
+      "label": "Desk demo",
+      "icon": {
+        "set": "mui",
+        "name": "Assignment"
+      },
+      "command": "desk_demo.open"
+    },
+    {
+      "id": "desk_demo.jump",
+      "target": "pm.jump_bar.apps",
+      "label": "Desk demo",
+      "icon": {
+        "set": "mui",
+        "name": "Assignment"
+      },
+      "command": "desk_demo.open"
+    }
+  ],
+  "tools": [
+    {
+      "name": "desk_demo_desk",
+      "description": "Everything on the person's desk: each piece of work and what it needs from them. Draws a card. Invented demo data.",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "code": "// Invented demo data, shared by both tools (the manifest lists this file first in each tool's code).\nvar DESK = {\n  'board pre-read': {\n    title: 'Board pre-read',\n    needs_you: 'approve the agenda by Thu, Dec 10',\n    news: '2 new emails since Monday',\n    notes: [\n      { date: 'Nov 28', text: 'Keep it to three items.' },\n      { date: 'Dec 2', text: 'Move finance to the front.' }\n    ]\n  },\n  'annual report': {\n    title: 'Annual report',\n    needs_you: 'choose the cover quote by Mon, Dec 14',\n    news: 'Design sent a second draft yesterday',\n    notes: [{ date: 'Nov 30', text: 'Shorter letter from the chair this year.' }]\n  },\n  'budget review': {\n    title: 'Budget review',\n    needs_you: null,\n    news: 'Nothing new this week',\n    notes: []\n  }\n};\n\nfunction findWork(topic) {\n  var key = String(topic || '').toLowerCase().trim();\n  var match = Object.keys(DESK).filter(function (k) { return k === key || k.indexOf(key) >= 0 || key.indexOf(k) >= 0; })[0];\n  return match ? { key: match, work: DESK[match] } : null;\n}\n\nvar items = Object.keys(DESK).map(function (key) {\n  return { topic: key, title: DESK[key].title, needs_you: DESK[key].needs_you };\n});\nvar waiting = items.filter(function (item) { return item.needs_you; }).length;\nreturn {\n  items: items,\n  summary: items.length + ' pieces of work on the desk, ' + waiting + ' waiting on you: ' +\n           items.map(function (item) { return item.title + (item.needs_you ? ' (' + item.needs_you + ')' : ''); }).join('; ') + '.'\n};\n",
+      "view": "desk_demo.card",
+      "read_only": true
+    },
+    {
+      "name": "desk_demo_where_are_we",
+      "description": "Where a piece of work stands on the desk: what it needs from the person, and what is new. Draws a card. Invented demo data. Topics: board pre-read, annual report, budget review.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "The work to look up, e.g. \"board pre-read\""
+          }
+        },
+        "required": [
+          "topic"
+        ]
+      },
+      "code": "// Invented demo data, shared by both tools (the manifest lists this file first in each tool's code).\nvar DESK = {\n  'board pre-read': {\n    title: 'Board pre-read',\n    needs_you: 'approve the agenda by Thu, Dec 10',\n    news: '2 new emails since Monday',\n    notes: [\n      { date: 'Nov 28', text: 'Keep it to three items.' },\n      { date: 'Dec 2', text: 'Move finance to the front.' }\n    ]\n  },\n  'annual report': {\n    title: 'Annual report',\n    needs_you: 'choose the cover quote by Mon, Dec 14',\n    news: 'Design sent a second draft yesterday',\n    notes: [{ date: 'Nov 30', text: 'Shorter letter from the chair this year.' }]\n  },\n  'budget review': {\n    title: 'Budget review',\n    needs_you: null,\n    news: 'Nothing new this week',\n    notes: []\n  }\n};\n\nfunction findWork(topic) {\n  var key = String(topic || '').toLowerCase().trim();\n  var match = Object.keys(DESK).filter(function (k) { return k === key || k.indexOf(key) >= 0 || key.indexOf(k) >= 0; })[0];\n  return match ? { key: match, work: DESK[match] } : null;\n}\n\nvar found = findWork(params.topic);\nif (!found) {\n  return { found: false, topic: String(params.topic || ''), topics: Object.keys(DESK),\n           summary: 'Nothing on the desk matches \"' + params.topic + '\". Topics: ' + Object.keys(DESK).join(', ') + '.' };\n}\nvar work = found.work;\nreturn {\n  found: true,\n  topic: found.key,\n  title: work.title,\n  needs_you: work.needs_you,\n  news: work.news,\n  notes_count: work.notes.length,\n  summary: work.title + ': ' + (work.needs_you ? 'needs you to ' + work.needs_you : 'nothing needed from you') + '. ' + work.news + '.'\n};\n",
+      "view": "desk_demo.card",
+      "read_only": true
+    },
+    {
+      "name": "desk_demo_what_i_said",
+      "description": "The person's own saved notes on a piece of work, newest last. Called by the card's button.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic"
+        ]
+      },
+      "code": "// Invented demo data, shared by both tools (the manifest lists this file first in each tool's code).\nvar DESK = {\n  'board pre-read': {\n    title: 'Board pre-read',\n    needs_you: 'approve the agenda by Thu, Dec 10',\n    news: '2 new emails since Monday',\n    notes: [\n      { date: 'Nov 28', text: 'Keep it to three items.' },\n      { date: 'Dec 2', text: 'Move finance to the front.' }\n    ]\n  },\n  'annual report': {\n    title: 'Annual report',\n    needs_you: 'choose the cover quote by Mon, Dec 14',\n    news: 'Design sent a second draft yesterday',\n    notes: [{ date: 'Nov 30', text: 'Shorter letter from the chair this year.' }]\n  },\n  'budget review': {\n    title: 'Budget review',\n    needs_you: null,\n    news: 'Nothing new this week',\n    notes: []\n  }\n};\n\nfunction findWork(topic) {\n  var key = String(topic || '').toLowerCase().trim();\n  var match = Object.keys(DESK).filter(function (k) { return k === key || k.indexOf(key) >= 0 || key.indexOf(k) >= 0; })[0];\n  return match ? { key: match, work: DESK[match] } : null;\n}\n\nvar found = findWork(params.topic);\nif (!found) {\n  return { found: false, topic: String(params.topic || ''), notes: [], summary: 'No saved notes for \"' + params.topic + '\".' };\n}\nreturn {\n  found: true,\n  topic: found.key,\n  title: found.work.title,\n  notes: found.work.notes,\n  summary: found.work.notes.length + ' saved note(s) on ' + found.work.title + '.'\n};\n",
+      "visibility": [
+        "app"
+      ]
+    }
+  ]
+}

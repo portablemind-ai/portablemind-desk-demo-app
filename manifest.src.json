@@ -1,0 +1,38 @@
+{
+  "format": "app_manifest/1.2",
+  "app": { "iid": "desk_demo", "name": "Desk demo", "version": "0.1.0",
+           "icon": { "set": "mui", "name": "Assignment" } },
+  "views": [
+    { "id": "desk_demo.card", "title": "Desk card", "html": { "files": ["views/card.html"] } }
+  ],
+  "commands": [
+    { "id": "desk_demo.open", "label": "Open the desk", "action": { "type": "view", "tool": "desk_demo_desk" } }
+  ],
+  "nav": [
+    { "id": "desk_demo.switcher", "target": "pm.app_switcher.apps", "label": "Desk demo",
+      "icon": { "set": "mui", "name": "Assignment" }, "command": "desk_demo.open" },
+    { "id": "desk_demo.jump", "target": "pm.jump_bar.apps", "label": "Desk demo",
+      "icon": { "set": "mui", "name": "Assignment" }, "command": "desk_demo.open" }
+  ],
+  "tools": [
+    { "name": "desk_demo_desk",
+      "description": "Everything on the person's desk: each piece of work and what it needs from them. Draws a card. Invented demo data.",
+      "input_schema": { "type": "object", "properties": {} },
+      "code": { "files": ["tools/_desk.js", "tools/desk.js"] },
+      "view": "desk_demo.card", "read_only": true },
+    { "name": "desk_demo_where_are_we",
+      "description": "Where a piece of work stands on the desk: what it needs from the person, and what is new. Draws a card. Invented demo data. Topics: board pre-read, annual report, budget review.",
+      "input_schema": { "type": "object",
+                        "properties": { "topic": { "type": "string", "description": "The work to look up, e.g. \"board pre-read\"" } },
+                        "required": ["topic"] },
+      "code": { "files": ["tools/_desk.js", "tools/where_are_we.js"] },
+      "view": "desk_demo.card", "read_only": true },
+    { "name": "desk_demo_what_i_said",
+      "description": "The person's own saved notes on a piece of work, newest last. Called by the card's button.",
+      "input_schema": { "type": "object",
+                        "properties": { "topic": { "type": "string" } },
+                        "required": ["topic"] },
+      "code": { "files": ["tools/_desk.js", "tools/what_i_said.js"] },
+      "visibility": ["app"] }
+  ]
+}

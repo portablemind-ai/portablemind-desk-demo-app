@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk card</title>
+<style>
+  :root { color-scheme: light dark; --ink: #1c2733; --soft: #5b6877; --line: #d5dbe3; --card: #ffffff; --warn: #b4460f; }
+  :root[data-theme="dark"] { --ink: #e8edf3; --soft: #a4b0be; --line: #3a4552; --card: #1e2630; --warn: #ffab7a; }
+  body { margin: 0; padding: 12px; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: transparent; }
+  .card { border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 14px 16px; }
+  h1 { font-size: 16px; margin: 0 0 6px; }
+  p { margin: 0 0 4px; }
+  .needs b { color: var(--warn); font-weight: 600; }
+  .soft { color: var(--soft); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  button { font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+  button:hover { border-color: var(--soft); }
+  button:disabled { opacity: .5; cursor: default; }
+  ul { margin: 6px 0 0; padding-left: 18px; }
+  .foot { margin-top: 10px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="card" id="card"><p class="soft">Waiting for the desk…</p></div>
+<script>
+(function () {
+  'use strict';
+  // MCP Apps (SEP-1865) by hand: JSON-RPC 2.0 over postMessage with the chat tool. No SDK, nothing loaded from
+  // outside, no token in here: a button asks the chat tool to call one of THIS app's tools as the person.
+  var nextId = 1, pending = {}, last = null, desk = null, openUrl = null, card = document.getElementById('card');
+
+  function post(message) { window.parent.postMessage(message, '*'); }
+  function request(method, params) {
+    var id = nextId++;
+    post({ jsonrpc: '2.0', id: id, method: method, params: params || {} });
+    return new Promise(function (resolve, reject) { pending[id] = { resolve: resolve, reject: reject }; });
+  }
+  function notify(method, params) { post({ jsonrpc: '2.0', method: method, params: params || {} }); }
+
+  function el(tag, text, className) {
+    var node = document.createElement(tag);
+    if (text != null) node.textContent = text; // textContent only: data is never parsed as HTML
+    if (className) node.className = className;
+    return node;
+  }
+  function button(label, onClick) {
+    var node = el('button', label);
+    node.addEventListener('click', onClick);
+    return node;
+  }
+  function clear() { while (card.firstChild) card.removeChild(card.firstChild); }
+  function foot(text) { card.appendChild(el('p', text, 'soft foot')); }
+
+  // The whole desk (desk_demo_desk): one row per piece of work; a row's button asks for that work's brief.
+  function showDesk(data) {
+    desk = data;
+    clear();
+    card.appendChild(el('h1', 'Your desk'));
+    data.items.forEach(function (item) {
+      var row = el('div', null, 'row');
+      row.appendChild(button(item.title, function () {
+        clear();
+        card.appendChild(el('p', 'Opening…', 'soft'));
+        request('tools/call', { name: 'desk_demo_where_are_we', arguments: { topic: item.topic } }).then(function (result) {
+          showWork(result && result.structuredContent);
+        }, function () { showDesk(desk); });
+      }));
+      row.appendChild(el('span', item.needs_you ? 'Needs you: ' + item.needs_you : 'Nothing needed from you', 'soft'));
+      card.appendChild(row);
+    });
+    foot('Invented demo data, served by PortableMind.');
+  }
+
+  function show(data) { if (data && data.items) showDesk(data); else showWork(data); }
+
+  function showWork(data) {
+    last = data;
+    clear();
+    if (!data || data.found === false) {
+      card.appendChild(el('p', (data && data.summary) || 'Nothing to show.', 'soft'));
+      return;
+    }
+    card.appendChild(el('h1', data.title));
+    var needs = el('p', null, 'needs');
+    if (data.needs_you) { needs.appendChild(el('b', 'Needs you: ')); needs.appendChild(document.createTextNode(data.needs_you)); }
+    else { needs.textContent = 'Nothing needed from you.'; needs.className = 'soft'; }
+    card.appendChild(needs);
+    card.appendChild(el('p', data.news, 'soft'));
+    var row = el('div', null, 'row');
+    row.appendChild(button('What did I say?', function () { showNotes(data.topic); }));
+    row.appendChild(button('Draft my note back', function () {
+      request('ui/message', { role: 'user', content: { type: 'text', text: 'Draft my note back on the ' + data.title + '.' } });
+    }));
+    if (desk) row.appendChild(button('Back to the desk', function () { showDesk(desk); }));
+    if (openUrl) row.appendChild(button('Open in PortableMind', openInPortableMind));
+    card.appendChild(row);
+    foot('Invented demo data, served by PortableMind.');
+  }
+
+  // The chat tool opens the link, or says why not. Refused (or no answer in 3 s): show the address to copy.
+  function openInPortableMind() {
+    var settled = false;
+    function fallback(why) {
+      if (settled) return;
+      settled = true;
+      card.appendChild(el('p', 'This chat tool did not open the link (' + why + '). Copy it into your browser:', 'soft foot'));
+      var box = document.createElement('textarea');
+      box.readOnly = true; box.rows = 3; box.value = openUrl;
+      box.style.cssText = 'width:100%;box-sizing:border-box;font:12px monospace;';
+      box.addEventListener('focus', function () { box.select(); });
+      card.appendChild(box);
+    }
+    request('ui/open-link', { url: openUrl }).then(function (result) {
+      if (result && result.isError) fallback('it refused: ' + JSON.stringify(result).slice(0, 200)); else settled = true;
+    }, function (error) { fallback('it refused: ' + JSON.stringify(error || null).slice(0, 200)); });
+    setTimeout(function () { fallback('no answer'); }, 3000);
+  }
+
+  function showNotes(topic) {
+    var started = Date.now();
+    clear();
+    card.appendChild(el('p', 'Reading your notes…', 'soft'));
+    request('tools/call', { name: 'desk_demo_what_i_said', arguments: { topic: topic } }).then(function (result) {
+      var data = (result && result.structuredContent) || {};
+      clear();
+      card.appendChild(el('h1', 'What you said'));
+      if (!data.notes || !data.notes.length) card.appendChild(el('p', 'No saved notes yet.', 'soft'));
+      else {
+        var list = el('ul');
+        data.notes.forEach(function (note) { list.appendChild(el('li', note.date + ': "' + note.text + '"')); });
+        card.appendChild(list);
+      }
+      var row = el('div', null, 'row');
+      row.appendChild(button('Back to the brief', function () { showWork(last); }));
+      card.appendChild(row);
+      foot('Read from PortableMind in ' + (Date.now() - started) + ' ms, with no model step.');
+    }, function (error) {
+      clear();
+      card.appendChild(el('p', 'Could not read your notes: ' + ((error && error.message) || 'refused'), 'soft'));
+      var row = el('div', null, 'row');
+      row.appendChild(button('Back to the brief', function () { showWork(last); }));
+      card.appendChild(row);
+    });
+  }
+
+  function applyContext(context) {
+    if (context && context.theme) document.documentElement.setAttribute('data-theme', context.theme);
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent) return;
+    var message = event.data;
+    if (!message || message.jsonrpc !== '2.0') return;
+    if (message.id != null && !message.method) {
+      var waiting = pending[message.id];
+      if (!waiting) return;
+      delete pending[message.id];
+      if (message.error) waiting.reject(message.error); else waiting.resolve(message.result);
+    } else if (message.method === 'ui/notifications/tool-result') {
+      // The link is PortableMind's (the reserved `portablemind` key of the data), never built in here; absent when
+      // PM itself is the host.
+      var data = message.params && message.params.structuredContent;
+      openUrl = (data && data.portablemind && data.portablemind.open_url) || null;
+      show(data);
+    } else if (message.method === 'ui/notifications/host-context-changed') {
+      applyContext(message.params);
+    } else if (message.method === 'ui/resource-teardown' || message.method === 'ping') {
+      if (message.id != null) post({ jsonrpc: '2.0', id: message.id, result: {} });
+    }
+  });
+
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () {
+      notify('ui/notifications/size-changed', { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight });
+    }).observe(document.documentElement);
+  }
+
+  request('ui/initialize', {
+    protocolVersion: '2026-01-26',
+    appInfo: { name: 'desk_demo.card', version: '0.1.0' },
+    appCapabilities: {}
+  }).then(function (result) {
+    applyContext(result && result.hostContext);
+    notify('ui/notifications/initialized', {});
+  });
+})();
+</script>
+</body>
+</html>
